@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@server/*": ["server/*"],
+      "@client/*": ["client/*"],
+      "@agents/*": ["agents/*"],
+      "@engines/*": ["engines/*"],
+      "@connectors/*": ["connectors/*"],
+      "@lib/*": ["lib/*"],
+      "@database/*": ["database/*"],
+      "@components/*": ["components/*"]
+    }
+  },
+  "include": ["src/**/*", "server/**/*", "agents/**/*", "engines/**/*", "connectors/**/*", "lib/**/*", "database/**/*"],
+  "exclude": ["node_modules", "dist", "coverage"]
+}

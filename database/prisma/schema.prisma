@@ -1,0 +1,476 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User management
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  firstName     String
+  lastName      String
+  role          UserRole  @default(ANALYST)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+  
+  // Relations
+  fraudAnalyses         FraudAnalysis[]
+  investigationsAssigned FraudInvestigation[]
+  auditLogs            AuditLog[]
+  investigationsClosed FraudInvestigation[] @relation("ClosedBy")
+  
+  @@map("users")
+}
+
+enum UserRole {
+  ANALYST
+  INVESTIGATOR
+  ADMIN
+  SUPER_ADMIN
+}
+
+// Audit logging for compliance
+model AuditLog {
+  id          String   @id @default(uuid())
+  userId      String?
+  action      String
+  resource    String
+  resourceId  String?
+  details     Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  
+  user User? @relation(fields: [userId], references: [id])
+  
+  @@index([userId])
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+// Entity Registry - Central registry for all parties
+model Entity {
+  id              String      @id @default(uuid())
+  entityType      EntityType
+  displayName     String
+  identifiers     Json        @default("{}")
+  riskScore       Float       @default(0)
+  riskLevel       RiskLevel   @default(LOW)
+  verifiedAt      DateTime?
+  metadata        Json        @default("{}")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  createdBy       String?
+  
+  // Relations
+  relationshipsAsSource EntityRelationship[] @relation("SourceEntity")
+  relationshipsAsTarget EntityRelationship[] @relation("TargetEntity")
+  propertyChainAsGrantor PropertyChainOfTitle[] @relation("Grantor")
+  propertyChainAsGrantee PropertyChainOfTitle[] @relation("Grantee")
+  
+  @@index([entityType])
+  @@index([riskScore])
+  @@index([displayName])
+  @@map("entity_registry")
+}
+
+enum EntityType {
+  PERSON
+  COMPANY
+  PROPERTY
+  LLC
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// Entity Relationships - Graph connections
+model EntityRelationship {
+  id              String              @id @default(uuid())
+  sourceEntityId  String
+  targetEntityId  String
+  relationshipType RelationshipType
+  strength        Float               @default(0.5)
+  evidence        Json                @default("{}")
+  discoveredAt    DateTime            @default(now())
+  discoveredBy    String?
+  
+  sourceEntity Entity @relation("SourceEntity", fields: [sourceEntityId], references: [id])
+  targetEntity Entity @relation("TargetEntity", fields: [targetEntityId], references: [id])
+  
+  @@unique([sourceEntityId, targetEntityId, relationshipType])
+  @@index([sourceEntityId])
+  @@index([targetEntityId])
+  @@index([relationshipType])
+  @@map("entity_relationships")
+}
+
+enum RelationshipType {
+  OWNERSHIP
+  EMPLOYMENT
+  FAMILY
+  BUSINESS_PARTNER
+  PROPERTY_TRANSFER
+  LOAN_GUARANTOR
+  SHARED_ADDRESS
+  SHARED_CONTACT
+  OTHER
+}
+
+// Properties
+model Property {
+  id              String        @id @default(uuid())
+  address         String
+  city            String
+  state           String
+  zipCode         String
+  county          String?
+  propertyType    PropertyType
+  parcelNumber    String?
+  yearBuilt       Int?
+  squareFootage   Int?
+  bedrooms        Int?
+  bathrooms       Float?
+  lotSize         Float?
+  metadata        Json          @default("{}")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  // Relations
+  chainOfTitle    PropertyChainOfTitle[]
+  loanApplications LoanApplication[]
+  appraisals      Appraisal[]
+  liens           LienAnalysis[]
+  
+  @@index([address])
+  @@index([city, state])
+  @@index([parcelNumber])
+  @@map("properties")
+}
+
+enum PropertyType {
+  SINGLE_FAMILY
+  MULTI_FAMILY
+  CONDO
+  TOWNHOUSE
+  COMMERCIAL
+  LAND
+}
+
+// Chain of Title
+model PropertyChainOfTitle {
+  id              String      @id @default(uuid())
+  propertyId      String
+  grantorId       String
+  granteeId       String
+  deedType        DeedType
+  transferDate    DateTime
+  recordingDate   DateTime?
+  consideration   Decimal?    @db.Decimal(15, 2)
+  bookPage        String?
+  documentNumber  String?
+  flags           Json[]      @default([])
+  createdAt       DateTime    @default(now())
+  
+  property Property @relation(fields: [propertyId], references: [id])
+  grantor  Entity   @relation("Grantor", fields: [grantorId], references: [id])
+  grantee  Entity   @relation("Grantee", fields: [granteeId], references: [id])
+  
+  @@index([propertyId])
+  @@index([transferDate])
+  @@map("property_chain_of_title")
+}
+
+enum DeedType {
+  WARRANTY
+  QUITCLAIM
+  TRUSTEE
+  GRANT
+  TAX_DEED
+  FORECLOSURE
+  OTHER
+}
+
+// Loan Applications
+model LoanApplication {
+  id              String      @id @default(uuid())
+  loanNumber      String      @unique
+  borrowerName    String
+  borrowerEmail   String
+  borrowerPhone   String
+  borrowerEntityId String?
+  loanAmount      Decimal     @db.Decimal(15, 2)
+  loanType        LoanType
+  status          LoanStatus  @default(PENDING)
+  propertyId      String
+  interestRate    Decimal?    @db.Decimal(5, 3)
+  term            Int?
+  purpose         String?
+  metadata        Json        @default("{}")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  createdBy       String
+  
+  // Relations
+  property          Property          @relation(fields: [propertyId], references: [id])
+  fraudAnalyses     FraudAnalysis[]
+  documents         LoanDocument[]
+  investigation     FraudInvestigation?
+  
+  @@index([loanNumber])
+  @@index([status])
+  @@index([createdAt])
+  @@map("loan_applications")
+}
+
+enum LoanType {
+  NON_QM
+  DSCR
+  BANK_STATEMENT
+  ASSET_QUALIFIER
+  FOREIGN_NATIONAL
+  INVESTOR_DTI
+}
+
+enum LoanStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  DECLINED
+  FUNDED
+  CANCELLED
+}
+
+// Loan Documents
+model LoanDocument {
+  id                String          @id @default(uuid())
+  loanApplicationId String
+  documentType      DocumentType
+  fileName          String
+  fileUrl           String
+  fileSize          Int?
+  mimeType          String?
+  ocrText           String?
+  ocrConfidence     Float?
+  metadata          Json            @default("{}")
+  createdAt         DateTime        @default(now())
+  uploadedBy        String
+  
+  loanApplication LoanApplication @relation(fields: [loanApplicationId], references: [id])
+  
+  @@index([loanApplicationId])
+  @@index([documentType])
+  @@map("loan_documents")
+}
+
+enum DocumentType {
+  BANK_STATEMENT
+  TAX_RETURN
+  W2
+  PAYSTUB
+  ID_VERIFICATION
+  APPRAISAL
+  TITLE_REPORT
+  INSURANCE_POLICY
+  PURCHASE_CONTRACT
+  OTHER
+}
+
+// Fraud Analysis
+model FraudAnalysis {
+  id                String      @id @default(uuid())
+  loanApplicationId String
+  riskScore         Float
+  riskLevel         RiskLevel   @default(LOW)
+  analysisType      String      @default("COMPREHENSIVE")
+  findings          Json        @default("{}")
+  indicators        Json[]      @default([])
+  recommendations   Json[]      @default([])
+  analyzedBy        String
+  createdAt         DateTime    @default(now())
+  
+  loanApplication LoanApplication @relation(fields: [loanApplicationId], references: [id])
+  analyzedByUser  User            @relation(fields: [analyzedBy], references: [id])
+  
+  @@index([loanApplicationId])
+  @@index([riskScore])
+  @@index([createdAt])
+  @@map("fraud_analyses")
+}
+
+// Appraisal Intelligence
+model Appraisal {
+  id                String      @id @default(uuid())
+  propertyId        String
+  appraiserId       String?
+  appraisalDate     DateTime
+  estimatedValue    Decimal     @db.Decimal(15, 2)
+  adjustedValue     Decimal?    @db.Decimal(15, 2)
+  comparableSales   Json[]      @default([])
+  methodology       String?
+  redFlags          Json[]      @default([])
+  confidenceScore   Float       @default(0)
+  metadata          Json        @default("{}")
+  createdAt         DateTime    @default(now())
+  
+  property Property @relation(fields: [propertyId], references: [id])
+  
+  @@index([propertyId])
+  @@index([appraisalDate])
+  @@map("appraisal_intelligence")
+}
+
+// Bank Statement Intelligence
+model BankStatementIntelligence {
+  id                  String      @id @default(uuid())
+  documentId          String      @unique
+  accountHolderId     String?
+  accountNumber       String?
+  bankName            String?
+  statementPeriod     Json?
+  beginningBalance    Decimal?    @db.Decimal(15, 2)
+  endingBalance       Decimal?    @db.Decimal(15, 2)
+  anomalies           Json[]      @default([])
+  depositPatterns     Json        @default("{}")
+  expenseCategories   Json        @default("{}")
+  incomeVerification  Json        @default("{}")
+  fraudIndicators     Json[]      @default([])
+  confidenceScore     Float       @default(0)
+  createdAt           DateTime    @default(now())
+  
+  @@index([accountHolderId])
+  @@map("bank_statement_intelligence")
+}
+
+// Lien Analysis
+model LienAnalysis {
+  id              String      @id @default(uuid())
+  propertyId      String
+  lienType        LienType
+  lienholderId    String?
+  amount          Decimal     @db.Decimal(15, 2)
+  position        Int
+  recordingDate   DateTime
+  recordingNumber String?
+  releaseDate     DateTime?
+  flags           Json[]      @default([])
+  createdAt       DateTime    @default(now())
+  
+  property Property @relation(fields: [propertyId], references: [id])
+  
+  @@index([propertyId])
+  @@index([recordingDate])
+  @@map("lien_analysis")
+}
+
+enum LienType {
+  MORTGAGE
+  TAX
+  MECHANIC
+  JUDGMENT
+  HOAS
+  FEDERAL_TAX
+  OTHER
+}
+
+// Fraud Investigations
+model FraudInvestigation {
+  id              String              @id @default(uuid())
+  caseNumber      String              @unique
+  loanApplicationId String?           @unique
+  title           String
+  description     String
+  priority        InvestigationPriority @default(MEDIUM)
+  status          InvestigationStatus @default(OPEN)
+  assignedTo      String
+  entitiesInvolved String[]
+  findings        Json                @default("{}")
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  closedAt        DateTime?
+  closedBy        String?
+  
+  // Relations
+  loanApplication LoanApplication?    @relation(fields: [loanApplicationId], references: [id])
+  assignedToUser  User                @relation(fields: [assignedTo], references: [id])
+  evidence        InvestigationEvidence[]
+  timeline        InvestigationTimeline[]
+  closedByUser    User?               @relation("ClosedBy", fields: [closedBy], references: [id])
+  
+  @@index([status])
+  @@index([assignedTo])
+  @@index([priority])
+  @@map("fraud_investigations")
+}
+
+enum InvestigationPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum InvestigationStatus {
+  OPEN
+  IN_PROGRESS
+  PENDING_REVIEW
+  CLOSED
+}
+
+// Investigation Evidence
+model InvestigationEvidence {
+  id              String          @id @default(uuid())
+  investigationId String
+  evidenceType    EvidenceType
+  title           String
+  description     String
+  source          String
+  metadata        Json            @default("{}")
+  collectedBy     String
+  createdAt       DateTime        @default(now())
+  
+  investigation FraudInvestigation @relation(fields: [investigationId], references: [id])
+  
+  @@index([investigationId])
+  @@map("investigation_evidence")
+}
+
+enum EvidenceType {
+  DOCUMENT
+  COMMUNICATION
+  FINANCIAL_RECORD
+  PUBLIC_RECORD
+  ANALYSIS
+  INTERVIEW
+  OTHER
+}
+
+// Investigation Timeline
+model InvestigationTimeline {
+  id              String      @id @default(uuid())
+  investigationId String
+  eventType       String
+  description     String
+  occurredAt      DateTime
+  metadata        Json        @default("{}")
+  createdBy       String
+  createdAt       DateTime    @default(now())
+  
+  investigation FraudInvestigation @relation(fields: [investigationId], references: [id])
+  
+  @@index([investigationId])
+  @@index([occurredAt])
+  @@map("investigation_timeline")
+}
